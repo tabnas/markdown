@@ -3,25 +3,13 @@
 # quietly drift apart: .github/workflows/rust.yml runs this file, and so can
 # you. `make test-rs` is the fast inner loop; this is the full gate.
 #
-# The engine is a PATH DEPENDENCY on the sibling checkout
-# (rs/Cargo.toml: `tabnas = { package = "tabnas-parser", path = "../../parser/rs" }`), and so is the
-# test-support crate (`tabnas-support = { path = "../../support/rs" }`,
-# dev-only). Both are on crates.io, but the committed manifest names them
-# by path alone, so there is no registry version to fall back on. Clone
-# https://github.com/tabnas/parser and
-# https://github.com/tabnas/support next to this repo before running.
+# Every dependency comes from crates.io, at the version rs/Cargo.lock
+# records: the engine (`tabnas-parser`) and, for the tests, the fixture
+# runner (`tabnas-support`). No checkout beside this one is read. The
+# crate is built and tested against what a consumer of it gets.
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
-
-for sibling in parser support; do
-  if [[ ! -f "$ROOT/../$sibling/rs/Cargo.toml" ]]; then
-    echo "no $sibling checkout at $ROOT/../$sibling/rs" >&2
-    echo "clone https://github.com/tabnas/$sibling as a sibling of $(basename "$ROOT")" >&2
-    exit 1
-  fi
-done
-
 cd "$ROOT/rs"
 
 # Run through the MSRV toolchain when one is available. The workflow
@@ -43,99 +31,18 @@ if [[ -n "$MSRV" ]]; then
   fi
 fi
 
-# Assert the lock's entry for THIS crate still matches the manifest,
-# BEFORE anything runs cargo. Without `--locked` (see below) a cargo
-# command silently rewrites Cargo.lock in the runner, so a version bump
-# that updates rs/Cargo.toml and forgets rs/Cargo.lock passes every
-# check and ships a stale lock. This has to come first -- after a cargo
-# command the lock has already been fixed up and the check can never
-# fail.
-#
-# Only this crate's entry is asserted. The siblings' entries legitimately
-# move whenever their checkouts do, which is the same reason blanket
-# `--locked` is wrong here.
-CRATE=$(awk -F'"' '/^name = /{print $2; exit}' Cargo.toml)
-WANT=$(awk -F'"' '/^version = /{print $2; exit}' Cargo.toml)
-HAVE=$(awk -v c="$CRATE" -F'"' '
-  $0 == "name = \"" c "\"" { f = 1; next }
-  f && /^version = / { print $2; exit }
-' Cargo.lock)
-
-if [[ "$WANT" != "$HAVE" ]]; then
-  echo "Cargo.lock records $CRATE ${HAVE:-<missing>}, but Cargo.toml says $WANT" >&2
-  echo "run a cargo command and commit the updated rs/Cargo.lock" >&2
-  exit 1
-fi
-
-# That version check is the common case stated clearly; it is NOT the whole
-# check. A pull request that adds, removes or re-pins a DEPENDENCY leaves
-# the crate's own version alone, so it sails past the comparison above while
-# leaving the committed lock stale -- cargo then regenerates it in the
-# runner and everything goes green.
-#
-# So the whole resolution is compared, before and after cargo runs, with
-# one exemption per sibling crate: its recorded version. Those entries
-# legitimately move whenever the sibling checkouts do, and exempting
-# exactly them is what makes a full comparison usable here when blanket
-# `--locked` is not.
-lock_without_sibling_versions() {
-  awk '
-    /^\[\[package\]\]$/          { sib = 0 }
-    /^name = "tabnas-parser"$/          { sib = 1 }
-    /^name = "tabnas-support"$/  { sib = 1 }
-    sib && /^version = /         { print "version = \"<sibling>\""; next }
-                                 { print }
-  ' "$1"
-}
-
-LOCK_BEFORE=$(mktemp)
-cp Cargo.lock "$LOCK_BEFORE"
-# On any exit, a red run included, put the lock back if a cargo command
-# rewrote it, then drop the snapshot: the tree is left as it was found.
-trap 'if [ -f "$LOCK_BEFORE" ] && ! cmp -s "$LOCK_BEFORE" Cargo.lock; then cp "$LOCK_BEFORE" Cargo.lock; fi; rm -f "$LOCK_BEFORE"' EXIT
-
-# NOT `--locked`, deliberately, and this is the one place the plugin gate
-# differs from the engine's own (parser ci/rust/run.sh does pass it).
-#
-# Cargo.lock records the siblings by version, and they are resolved from
-# sibling checkouts of MAIN. So the day parser or support bumps its crate
-# version, `--locked` here fails with "cannot update the lock file" on
-# every pull request in this repo, including ones that touch no Rust at
-# all -- a red build caused by another repository's release. The engine
-# repo has no path dependency of its own, which is why `--locked` is
-# right there and wrong here.
-#
-# NOT `--all` on fmt. cargo defines it as "all packages, and also their
-# local path-based dependencies", and both siblings ARE such
-# dependencies, so `--all` reaches into their checkouts: an unformatted
-# file over there fails this gate even when every file here is clean.
+# `--locked` on every command that resolves. The committed rs/Cargo.lock is
+# the resolution this gate tests, and cargo refuses to run where it would
+# have to change it: a version bump, or a dependency added, removed or
+# moved, without its lock fails here rather than passing on a lock the
+# runner rewrote. Moving a dependency to a newer release is a commit of
+# rs/Cargo.toml and rs/Cargo.lock together, never a side effect of a run.
 "${CARGO[@]}" fmt --check
-"${CARGO[@]}" build --all-targets
-"${CARGO[@]}" test --all-targets
+"${CARGO[@]}" build --locked --all-targets
+"${CARGO[@]}" test --locked --all-targets
 # `--all-targets` does NOT include doctests -- cargo documents the selector
 # as "Test all targets (does not include doctests)" -- so a broken example
 # in the crate docs, or in README.md (included as doctests from
 # src/lib.rs), passes a gate that only runs it.
-"${CARGO[@]}" test --doc
-"${CARGO[@]}" clippy --all-targets --all-features -- -D warnings
-
-# Now that cargo has had every chance to rewrite it, the lock must still
-# describe the same resolution it did when committed.
-if ! diff -q <(lock_without_sibling_versions "$LOCK_BEFORE") \
-             <(lock_without_sibling_versions Cargo.lock) >/dev/null; then
-  echo "rs/Cargo.lock does not match rs/Cargo.toml -- cargo rewrote it:" >&2
-  diff <(lock_without_sibling_versions "$LOCK_BEFORE") \
-       <(lock_without_sibling_versions Cargo.lock) >&2 || true
-  echo >&2
-  echo "run a cargo command and commit the updated rs/Cargo.lock" >&2
-  cp "$LOCK_BEFORE" Cargo.lock   # leave the tree as it was found
-  exit 1
-fi
-
-# The comparison passed, but the RAW files may still differ: the exempted
-# sibling versions may have moved. Restore the snapshot, so a green run
-# leaves the tree exactly as it found it too. Updating the committed lock
-# is a deliberate cargo run and commit, never a gate side effect.
-if ! cmp -s "$LOCK_BEFORE" Cargo.lock; then
-  cp "$LOCK_BEFORE" Cargo.lock
-fi
+"${CARGO[@]}" test --locked --doc
+"${CARGO[@]}" clippy --locked --all-targets --all-features -- -D warnings

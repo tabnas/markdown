@@ -31,14 +31,15 @@ promoted, and what remains under `ci/` is the Rust gate script.
 
 - **`rust/run.sh`** — the Rust gate, in full: `cargo fmt --check`, build,
   `cargo test --all-targets`, `cargo test --doc` (which `--all-targets`
-  excludes), clippy with warnings denied, and a lockfile check that
-  exempts the two siblings' recorded versions. `.github/workflows/rust.yml`
+  excludes) and clippy with warnings denied, each cargo command
+  `--locked`, so a stale `rs/Cargo.lock` fails rather than being
+  rewritten. `.github/workflows/rust.yml`
   runs this file and nothing else, so a local run of it says exactly what
   CI would. It lives here rather than in `.github/` so that a promotion
   never has to move it.
 
   It is not what `make test-rs` runs. That target is tests, doctests and
-  clippy, and skips the fmt and lockfile arms, so a tree that satisfies
+  clippy, and skips the fmt check and `--locked`, so a tree that satisfies
   it can still fail this script.
 
 ## Promoted
@@ -57,8 +58,8 @@ promoted, and what remains under `ci/` is the Rust gate script.
 
 - **`.github/workflows/rust.yml`**, the Rust gate: `ci/rust/run.sh` over
   the crate in `rs/`, on the MSRV pinned in `rs/Cargo.toml`. The engine
-  and the test-support crate are path dependencies on sibling checkouts
-  (`../parser/rs`, `../support/rs`); both are on crates.io, but the
-  committed manifest stays path-only, so the workflow
-  checks this repository out into a named directory and clones both
-  siblings beside it before running the script.
+  and the test-support crate come from crates.io, at the versions
+  `rs/Cargo.lock` records, and no other repository is cloned. Until
+  10 December 2026 the workflow cloned `tabnas/parser` and
+  `tabnas/support` beside the checkout, for a manifest that took them by
+  path.

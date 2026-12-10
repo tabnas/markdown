@@ -165,8 +165,8 @@ cargo add tabnas-markdown
 for its tests only. The package itself imports nothing but the engine.
 
 The Rust crate, `tabnas-markdown` in [`rs/`](rs/), runs on the engine crate `tabnas-parser`,
-and both are published on crates.io. In this repository the crate is built against a sibling
-`parser` checkout by path, which is not how a consumer takes it. See
+and both are published on crates.io. In this repository the crate takes the engine from
+crates.io too, as a consumer does. See
 [`rs/README.md`](rs/README.md) for when your own code needs the engine crate as well.
 
 ## What is parsed
