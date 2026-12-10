@@ -16,15 +16,13 @@ name = "tabnas_markdown"
 path = "src/lib.rs"
 
 [dependencies]
-# The engine is consumed as a SIBLING CHECKOUT, the standard tabnas
-# development model: clone https://github.com/tabnas/parser next to this
-# repo. The engine is on crates.io as tabnas-parser, but this committed
-# manifest stays path-only (crates-release.yml rewrites the path when it
-# publishes), so there is no registry version to fall back on. It is the
+# The engine, as published on crates.io as tabnas-parser. Every dependency
+# names a published version, never a path to a checkout beside this one:
+# the crate is built and tested against what a consumer gets. It is the
 # only runtime tabnas dependency, and
 # only src/lib.rs, src/engine_block.rs and src/engine_inline.rs import
 # it: everything reachable from src/commonmark.rs is engine-free.
-tabnas = { package = "tabnas-parser", path = "../../parser/rs" }
+tabnas = { package = "tabnas-parser", version = "0.12.22" }
 indexmap = { version = "2.2", features = ["serde"] }
 regex = "1.10"
 serde_json = { version = "1.0", features = ["preserve_order"] }
@@ -32,4 +30,4 @@ serde_json = { version = "1.0", features = ["preserve_order"] }
 [dev-dependencies]
 # The shared fixture runner: the same test/spec/*.tsv loader, escape
 # codec and comparison the TypeScript and Go suites use.
-tabnas-support = { path = "../../support/rs", features = ["serde_json"] }
+tabnas-support = { version = "0.3.9", features = ["serde_json"] }

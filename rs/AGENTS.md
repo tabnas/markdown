@@ -142,11 +142,11 @@ where it is. Go is in the same position, for the same reason.
 **A debug composition test.** `ts/test/debug-model.test.ts` layers
 `@tabnas/debug` over the plugin and inspects the serialized model.
 `tabnas-debug` does have a Rust crate with a `model()`, so the test is
-writable, but taking it would add a third sibling path dependency, and
-`../ci/rust/run.sh` checks for exactly two siblings and exempts exactly
-two crates from its lockfile comparison. Go carries no such test either.
-Adding it means widening that gate first, deliberately, rather than as a
-side effect of a test.
+writable, but taking it would add a third tabnas dev-dependency, and a
+dependency is added only on the maintainer's instruction (the first core
+principle of [`../AGENTS.md`](../AGENTS.md)). Go carries no such test
+either. Adding it means taking that dependency first, deliberately,
+rather than as a side effect of a test.
 
 ## The divergences
 
@@ -239,11 +239,12 @@ cargo test --test gfm_test gfm_spec -- --nocapture   # the 24/24 table
 
 `make test-rs` from the root is tests, doctests and clippy;
 `ci/rust/run.sh` is the full gate CI would run (fmt, build, tests,
-doctests, clippy, the MSRV pin when that toolchain is installed, and a
-lockfile diff exempting the two siblings' versions), and it leaves the
-tree as it found it. `parser` and `support` must be checked out as
-siblings of this repo. On a shared box use `CARGO_BUILD_JOBS=2` and do
-not run two cargo commands at once.
+doctests, clippy, the MSRV pin when that toolchain is installed, and
+`--locked` on every cargo command, so a stale `Cargo.lock` fails it
+rather than being rewritten), and it leaves the tree as it found it.
+Every crate comes from crates.io, at the version `Cargo.lock` records:
+no checkout beside this repository is read. On a shared box use
+`CARGO_BUILD_JOBS=2` and do not run two cargo commands at once.
 
 Version sites: `Cargo.toml`, `src/lib.rs::VERSION`, and the crate's own
 entry in `Cargo.lock`, all equal to `ts/package.json`.

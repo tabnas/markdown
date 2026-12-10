@@ -270,10 +270,10 @@ as a `tabnas::Value` whose methods need no import. Add the engine with
 `cargo add tabnas-parser` as soon as your code names any other engine
 type, because a crate's dependencies are not passed on to its dependents.
 
-In this repository, `Cargo.toml` takes the engine by path from a sibling
-checkout of `https://github.com/tabnas/parser` instead. Running the tests
-needs a second sibling, `https://github.com/tabnas/support`, which holds
-the shared fixture runner and is a dev-dependency only.
+In this repository, `Cargo.toml` takes the engine from crates.io in the
+same way, at the version `Cargo.lock` records. Running the tests also
+takes `tabnas-support`, the shared fixture runner, from crates.io as a
+dev-dependency only.
 
 The crate needs Rust 1.85 or later.
 
@@ -336,16 +336,16 @@ output:
 
 ## Build and test
 
-The engine and the fixture runner are path dependencies on sibling
-checkouts, so there is nothing to fetch:
+The engine and the fixture runner come from crates.io, at the versions
+`Cargo.lock` records, so nothing beside this repository is needed:
 
 ```bash
 cargo test --all-targets && cargo test --doc
 ```
 
 Or, from the repository root, `make test-rs`, which adds `cargo clippy`.
-For what CI would say, including formatting and the lockfile check, run
-`ci/rust/run.sh`.
+For what CI would say, including formatting and `--locked` on every
+cargo command, run `ci/rust/run.sh`.
 
 The suite runs the shared `../test/spec/*.tsv` AST fixtures (111 rows in
 11 files, through the same `tabnas-support` runner the TypeScript and Go

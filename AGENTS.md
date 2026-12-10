@@ -55,6 +55,30 @@ script or loop you write, and anything sent to the background.
 
 A quick command that finishes within 30 seconds needs nothing extra.
 
+## Core principle: every port depends on published releases
+
+**Every port depends only on published releases of its dependencies.**
+This is the maintainer's instruction: "for all ports, ts,go,rs, each
+repo MUST use public published versions of deps". It covers TypeScript,
+Go and Rust alike, and every manifest this repository commits:
+
+- **A committed manifest names a published version**: an npm range that
+  the npm registry resolves, a Go module version on the module proxy, a
+  crates.io version. Never a `file:`, `link:` or `portal:` specifier or
+  a bare path, a `replace` that leaves this repository, a committed
+  `go.work`, or a Cargo `path` that leaves this repository. A path inside
+  this repository, to a harness or a benchmark of its own, names no
+  other repository and stays.
+- **CI resolves what a consumer resolves.** Every workflow builds and
+  tests this repository against the registries, at the versions its
+  manifests and lockfiles name. None clones, links or builds another
+  repository in place of a dependency.
+- **A change in another repository arrives by its release.** It is
+  published there first, and this repository's manifest then moves to
+  that release, its latest, as the first core principle has it. A
+  sibling checkout linked for local work is never committed, and a test
+  passed against one says nothing of what a consumer installs.
+
 ## What this project is
 
 `@tabnas/markdown` is a **CommonMark 0.31.2 parser** for the
@@ -246,7 +270,7 @@ There are three implementations that must behave identically: TypeScript
 |---|---|
 | [`ts/`](ts/) | **Canonical** TypeScript implementation — the `@tabnas/markdown` package. Depends on `@tabnas/parser` only, and only in `src/markdown.ts`. |
 | [`go/`](go/) | Go port — `github.com/tabnas/markdown/go`, package `tabnasmarkdown`. |
-| [`rs/`](rs/) | Rust port: the `tabnas-markdown` crate (library `tabnas_markdown`). Same file split as `go/` under `rs/src/`, plugin wiring in `src/lib.rs`, both HTML-corpus graders under `rs/tests/`. Depends on the `tabnas` crate via a `path` dependency (sibling checkout) and, dev-only, on `tabnas-support` for the fixture runner. Library only: no CLI. See [`rs/AGENTS.md`](rs/AGENTS.md). |
+| [`rs/`](rs/) | Rust port: the `tabnas-markdown` crate (library `tabnas_markdown`). Same file split as `go/` under `rs/src/`, plugin wiring in `src/lib.rs`, both HTML-corpus graders under `rs/tests/`. Depends on the `tabnas` crate (`tabnas-parser` on crates.io) and, dev-only, on `tabnas-support` for the fixture runner, both at their published releases. Library only: no CLI. See [`rs/AGENTS.md`](rs/AGENTS.md). |
 | [`alchemy/`](alchemy/) | **Markdown's translation parts**, three [alchemy](https://github.com/tabnas/alchemy) libraries that a host which translates between formats (dmog's `translate`, the design in tabnas/transduce's `docs/translation.md`) links with its own program: [`transduce.alc`](alchemy/transduce.alc), whose entry point `markdown-transduce` turns the grammar's rule passes into the document's JSON events, a block at a time (a container's head as its rule opens and its tail as it closes, a leaf whole; the events the walk of the grammar's value gives, in its order, so no document is read whole), [`lift.alc`](alchemy/lift.alc), whose entry point `markdown-lift` reads a document's events as a table's records (the first row's cells as the column labels, every later row as a record, every cell a string; the document's first table, the tables after it not read, and the empty table, of no columns and no rows, for a document with none), and [`render.alc`](alchemy/render.alc), whose entry point `markdown-render` writes records as one GFM pipe table (a number cell that is not finite as its word, `Infinity`, `-Infinity` or `NaN`, and a table of no columns as the empty document, which the lift reads back as the empty table). The lift and the render fail with `PROTOCOL_ORDER_ERROR` on events no tree or table has. Every definition is named `markdown-...`, and no name is defined in two files. The manifest's `translate` object names them (`transduce`, `lift`, `render`), with the shapes (`reads` records through the lift, then tree; `writes` records), the root whose elements are the records (`root`, `array`: a host makes any other root the one element of an array first), the tree the events carry (`schema`, `mdast`, not a plain one), and the loss lines the host prints, among them the references the tree keeps unresolved. It has no `whole` sentence: the tree keeps references unresolved, so a block's inline content is parsed as the block closes and the part streams every document. `npm run embed` in `ts/` (which `npm run build` runs) writes byte-identical copies into every runtime (`ts/src/translate.ts`, `go/translate/` and `rs/translate/`, which the Rust crate also serves as `manifest_text()`, `transduce_text()`, `lift_text()` and `render_text()`), and each runtime's translation test holds the copies to the files: **change a part at the root, then run the embed**, never a copy by hand. Running a part needs alchemy, which this repository does not depend on, so the parts run in dmog, which composes them with the readers: there the transducer's events are held to the walk of the value `--whole` reads, on every fixture and corpus document. |
 | [`ci/`](ci/) | `ci/rust/run.sh`, the whole Rust gate, run by CI and runnable locally. The Rust and prose gates once staged under `ci/workflows/` were promoted to `.github/workflows/{rust,docs}.yml`, and that directory is not in the tree. To change CI, edit `.github/workflows/` in a reviewed pull request and mirror the edit in the workflow's admin template where it has one (admin `DECISIONS.md` ADR-8, as amended 2026-09-24). See [`ci/README.md`](ci/README.md). |
 | [`test/spec/`](test/spec/) | 111 shared **AST** fixtures (`input → expected` JSON, `opts` JSON) across 11 `*.tsv` files, auto-discovered and run by all three runtimes. The TS/Go/Rust parity contract. See `test/AGENTS.md`. |
@@ -297,24 +321,20 @@ deleted with the rescope.
 
 All three runtimes depend on the **bare engine**, not jsonic:
 
-- TypeScript: `@tabnas/parser` is a `peerDependency` (`>=0`) and a `"*"` devDependency. `@tabnas/debug`, `@tabnas/railroad`, `@tabnas/jsonic` and `@tabnas/support` are dev-only `"*"` devDependencies (debug for `debug-model.test.ts`, railroad for `ts/doc/grammar.{svg,txt}`, jsonic for `markdown.test.ts`, support for the shared fixture runner the parity, differential and tree-golden tests use). None is a `file:` path: each resolves to whatever the install leaves in `ts/node_modules/@tabnas/`, a symlink to the sibling checkout where `admin/scripts/link.sh` wired one, the registry copy otherwise. `engines.node` is `>=24`.
+- TypeScript: `@tabnas/parser` is a `peerDependency` (`>=0`) and a `"*"` devDependency. `@tabnas/debug`, `@tabnas/railroad`, `@tabnas/jsonic` and `@tabnas/support` are dev-only `"*"` devDependencies (debug for `debug-model.test.ts`, railroad for `ts/doc/grammar.{svg,txt}`, jsonic for `markdown.test.ts`, support for the shared fixture runner the parity, differential and tree-golden tests use). None is a `file:` path: each resolves from the npm registry, as a consumer's install does. A symlink to a sibling checkout that `admin/scripts/link.sh` wires into `ts/node_modules/@tabnas/` for local work is never committed, and a run against one says nothing of a release. `engines.node` is `>=24`.
 - Go: `go/go.mod` requires `github.com/tabnas/parser/go` and `github.com/tabnas/support/go`, and **nothing else**: no jsonic, no indirect requirements. The package itself imports only the engine. `support/go` is the shared fixture runner, for the tests only: `go/parity_test.go`, `go/differential_test.go` and `go/tree_golden_test.go` import it, and no non-test file does. Keep it that way: a new direct requirement in `go/go.mod` needs a reason stated here.
-- Rust: `tabnas = { package = "tabnas-parser", path = "../../parser/rs" }` in `rs/Cargo.toml` is the crate's only runtime tabnas dependency; `tabnas-support = { path = "../../support/rs" }` (the shared fixture runner) is dev-only. Both crates are on crates.io (the engine as `tabnas-parser`), but the committed manifest stays path-only: `crates-release.yml` rewrites the engine's path into a crates.io requirement, and drops the dev-only runner, only in the copy it publishes. A path dependency resolves to whatever version the sibling checkout holds, so `rs/Cargo.lock`'s entries for the two siblings move whenever their checkouts do. That is why `ci/rust/run.sh` runs cargo **without** `--locked` and checks the lockfile by diffing it instead, exempting both siblings' recorded versions.
+- Rust: `tabnas` (package `tabnas-parser`) in `rs/Cargo.toml` is the crate's only runtime tabnas dependency; `tabnas-support` (the shared fixture runner) is dev-only. Both come from crates.io, each at its latest release, and `rs/Cargo.lock` is committed with their registry source and checksums. `ci/rust/run.sh` runs every cargo command `--locked`, so the gate tests the resolution the lock records, and `crates-release.yml` publishes the manifest as committed. Until 10 December 2026 the manifest took both crates by path from sibling checkouts, which the maintainer ruled wrong that day.
 
-`go/go.mod` carries no `replace`, so Go needs no sibling checkout: both
-requirements resolve from the module proxy. To develop against a sibling
-`parser` checkout instead, run `admin/scripts/link.sh`. It writes a
-`go.work` one level up, in the tabnas folder and outside every repo, with
-a `use` entry for each sibling Go module (`./parser/go` and
-`./markdown/go` among them), so the go command resolves
-`github.com/tabnas/parser/go` to the checkout rather than the proxy. That
-`go.work` is local wiring and is never checked in (see "Never commit the
-local wiring"). TypeScript needs no sibling checkout either; the Rust side
-needs `parser` and `support` beside this repo (see "Build & test"). To
-build the TypeScript side against a sibling `parser` instead of the
-registry copy, build its TS (`cd parser/ts && npm i && npm run build`)
-and run `link.sh`, which also writes the `ts/node_modules/@tabnas/*`
-symlinks for the whole tabnas folder.
+**Every build resolves from the registries.** `npm install` resolves
+the devDependencies from the npm registry, `go test` resolves both Go
+requirements from the module proxy (`go/go.mod` carries no `replace`),
+and cargo resolves both crates from crates.io, and CI does exactly that.
+No runtime needs a checkout beside this repository. For local work across
+repositories, `admin/scripts/link.sh` (admin's `make link`) writes a
+`go.work` one level up, in the tabnas folder and outside every repo, and
+symlinks `ts/node_modules/@tabnas/*` to sibling checkouts, without
+editing a tracked file. Nothing it writes is committed, and a run against
+it says nothing of a release: see "Never commit the local wiring".
 
 Note the layering, and preserve it: **nothing reachable from
 `commonmark.ts` / `commonmark.go` / `commonmark.rs` may import the
@@ -448,7 +468,7 @@ go test -run TestCommonMarkSpec -v ./...   # conformance only, per-section table
 go test -run TestGFMSpec -v ./...          # the GFM corpus, per-section table
 ```
 
-Rust (from `rs/`, with `parser` and `support` checked out as siblings):
+Rust (from `rs/`, with every crate from crates.io):
 
 ```bash
 cargo build --all-targets
@@ -471,7 +491,7 @@ TS, Go and Rust sides (`make test-rs` is tests, doctests and clippy;
 `polyglot-ci` caller in `.github/workflows/ci.yml`; the Rust gate is
 `.github/workflows/rust.yml`, which runs `ci/rust/run.sh`, and that
 script is also the local full gate (fmt, build, tests, doctests, clippy,
-lockfile check). The prose gate is `.github/workflows/docs.yml`, which
+each cargo command `--locked`). The prose gate is `.github/workflows/docs.yml`, which
 runs Vale and `ts/scripts/vale-counts.cjs`. Both were promoted out of
 `ci/workflows/`; a workflow change now goes straight into
 `.github/workflows/`, in a reviewed pull request, and is mirrored in the
@@ -744,8 +764,8 @@ re-dispatch.
 ### Never commit the local wiring
 
 Testing against unreleased siblings means symlinked `node_modules`,
-`replace` directives and a workspace. None of it may reach a commit, and
-`git add -A` is how it does:
+`replace` directives, a workspace and a Cargo `path`. None of it may
+reach a commit, and `git add -A` is how it does:
 
 - `go mod edit -replace …=/abs/path` — CI reports it as `replacement
   directory /… does not exist`.
